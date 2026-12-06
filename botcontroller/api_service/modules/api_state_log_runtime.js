@@ -14,6 +14,7 @@ if (cmd == cmd_parser_class_obj.CMD_ALIFE)  return("ALIFE");
 if (cmd == cmd_parser_class_obj.CMD_RALIFE) return("RALIFE");
 if (cmd == cmd_parser_class_obj.CMD_MOVE)   return("MOVE");
 if (cmd == cmd_parser_class_obj.CMD_SYS)    return("SYS");
+if (cmd == cmd_parser_class_obj.CMD_META)   return("META");
 
 if (cmd == null || cmd == "") return("");
 

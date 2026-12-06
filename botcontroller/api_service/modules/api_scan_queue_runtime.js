@@ -23,7 +23,11 @@ if (connectorId !== "")
              });
       } // if
 
-   let param = controller.sign( raw_value.trim() );
+   // META (v1): raw_cmd does not know a bot id, so only the NONCE part is added.
+   // It has to be appended BEFORE signing - otherwise the field would be unsigned.
+   let cmd_to_send = controller.apicall_append_meta(raw_value.trim());
+
+   let param = controller.sign( cmd_to_send );
    let sent = controller.accessDomainController.adc_sendPush(connectorId, param);
 
    if (!sent)
@@ -67,7 +71,8 @@ if ( controller.MASTERBOT_CONNECTED != 1 )
           });
    } // if
 
-let param = controller.sign( raw_value.trim() );
+let cmd_to_send = controller.apicall_append_meta(raw_value.trim());
+let param = controller.sign( cmd_to_send );
 let cmd = JSON.stringify({ cmd: "push", param }) + "\n";
 
 controller.client.write(cmd);

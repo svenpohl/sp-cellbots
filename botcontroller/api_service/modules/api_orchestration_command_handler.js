@@ -345,6 +345,16 @@ if (cmd === "raw_cmd")
    return(true);
    } // if
 
+if (cmd === "debugcall")
+   {
+   let ret = await controller.apicall_debugcall(Array.isArray(decodedobject.args) ? decodedobject.args : []);
+
+   controller.append_api_action_log("debugcall", { args: decodedobject.args ?? [] }, { ok: ret.ok, answer: ret.answer });
+
+   await write_and_close(socket, ret);
+   return(true);
+   } // if debugcall
+
 if (cmd === "assign_bot_to_mb")
    {
    let bot_id = String(decodedobject.bot_id ?? "").trim();
