@@ -728,7 +728,25 @@ Available commands:
   examples:
     - node api.js raw_cmd "FFFT#MOVE"                  → legacy (masterbot)
     - node api.js raw_cmd "FFFT#MOVE" C0               → via connector C0
-    - node api.js raw_cmd "FFFT#MOVE"                  → auto-route if target bot is assigned
+- debugcall
+  General purpose test hook. Calls the hard wired function apicall_debugcall()
+  in botcontroller_class.js. The body of that function is edited for the current
+  test question and then overwritten for the next one - it is NOT a production
+  feature and bypasses the API layers on purpose.
+  Current test (06.12.2026): sends the same X-LED command twice with the SAME
+  nonce, bypassing the automatic META block of raw_cmd. Expected in the
+  ClusterSim log: first send accepted, second one rejected with
+  reason=[NONCE_NOT_NEWER].
+  params:
+    - args: optional, passed through unchanged to apicall_debugcall()
+  returns:
+    - answer: api_debugcall
+    - sent: integer (number of sends)
+    - connector: string
+    - cmd: string (the command that was sent, including the META block)
+    - nonce: string
+  examples:
+    - node api.js debugcall
 
 - XMBPING (MasterBot-Ping, via raw_cmd)
   Sends a ping to a MasterBot (MB / hMB1 / hMB2) through its ADC connector.
