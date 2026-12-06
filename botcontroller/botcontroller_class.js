@@ -283,6 +283,16 @@ constructor()
    let configPath = path.join(__dirname, 'config.cfg');
    this.config = this.loadconfig(configPath);
    Logger.setTimezone(this.config.timezone);
+
+   // NONCE (v1): microsecond timestamp generator - strictly increasing, no state
+   // on disk, therefore it survives a BotController restart (see apicall_next_nonce()).
+   // The base value is logged prominently: after a clock jump backwards this is the
+   // first thing to look at, because every bot would reject the "older" nonces.
+   this._last_nonce = 0;
+   this.nonces_issued = 0;
+   Logger.log("[NONCE] generator base=" + this.apicall_next_nonce() +
+              " enable_nonce=" + String(this.config.enable_nonce ?? "false").trim().toLowerCase() +
+              " enable_to=" + String(this.config.enable_to ?? "false").trim().toLowerCase());
    // Load MB config from config.cfg (mb_config), fallback: config_mb.xml
    let mbConfigName = String(this.config.mb_config ?? "config_mb.xml").trim();
    if (mbConfigName == "") { mbConfigName = "config_mb.xml"; }
@@ -5255,7 +5265,11 @@ for (let i=0; i<size; i++)
        
         
       
-        cmd += movecmds + ";ALIFE;" + signal + "#" + retaddr; 
+        // META (v1): TO and NONCE are appended by the shared helper, so the morph
+        // path and raw_cmd send exactly the same dialect. The block sits AFTER the
+        // return address (fixed field layout of every family stays untouched, see
+        // common/cmd_parser_class.js) and is signed later at push time.
+        cmd = this.apicall_append_meta(cmd + movecmds + ";ALIFE;" + signal + "#" + retaddr, thebotid);
                        
     
         cmd += "\n";        
@@ -8383,6 +8397,157 @@ apicall_raw_cmd( raw_value, connector = "" )
 {
 return(runtime_raw_cmd(this, raw_value, connector));
 } // apicall_raw_cmd()
+
+
+//
+// apicall_debugcall()
+// General purpose test hook - CLI: node api.js debugcall [args...]
+//
+// The body below is HARD WIRED ON PURPOSE. It is meant to be edited for the
+// current question and overwritten for the next one. Always log what is sent,
+// so a forgotten test block is visible in the log instead of running silently.
+//
+// Current test (06.12.2026): send the SAME X-LED command twice with the SAME
+// nonce, deliberately BYPASSING apicall_append_meta() - the block is written by
+// hand. Expected in the ClusterSim log:
+//   send #1 -> accepted  ([META] + first/allowed nonce)
+//   send #2 -> rejected  ([NONCE-CHECK] ... reason=[NONCE_NOT_NEWER])
+//
+async apicall_debugcall(args = [])
+{
+// --- test parameters: change here for the next test -----------------------
+const address   = "FF";     // mesh address of the target bot (FF = B45 in base_72)
+const connector = "C0";     // ADC connector the command is pushed through
+const state     = "on";     // XLED state: "on" | "off"
+const gap_ms    = 300;      // pause between the two identical sends
+// -------------------------------------------------------------------------
+
+// one single nonce for BOTH sends - that is the whole point of this test
+let nonce = this.apicall_next_nonce();
+
+let cmd = address + "#XLED#" + state + "##META#NONCE;" + String(nonce);
+
+Logger.log("[DEBUGCALL] args=" + JSON.stringify(args ?? []));
+Logger.log("[DEBUGCALL] sending the same command twice with one nonce: \"" + cmd + "\"");
+
+let results = [];
+
+for (let i=1; i<=2; i++)
+    {
+    if (i > 1)
+       {
+       await new Promise((resolve) => setTimeout(resolve, gap_ms));
+       } // if
+
+    let ok = this.accessDomainController.adc_sendPush(connector, this.sign(cmd));
+
+    Logger.log("[DEBUGCALL] send #" + i + " connector=" + connector + " ok=" + (ok === true));
+
+    results.push(ok === true);
+    } // for i
+
+return({
+       ok: (results[0] === true),
+       answer: "api_debugcall",
+       sent: results.length,
+       connector: connector,
+       cmd: cmd,
+       nonce: String(nonce)
+       });
+} // apicall_debugcall()
+
+
+
+// Monotone nonce generator (v1): Date.now() * 1000 (microsecond timestamp).
+// Strictly increasing even within the same millisecond (+1) and independent of any
+// in-memory counter - so a BotController restart never produces a value lower than
+// what the bots already accepted. The bots do NOT interpret the value, they only
+// compare it (>, ==, <) against their last_seen.
+//
+apicall_next_nonce()
+{
+let base = Date.now() * 1000;
+
+if (this._last_nonce === undefined || this._last_nonce === null)
+   {
+   this._last_nonce = 0;
+   } // if
+
+if (base > this._last_nonce)
+   {
+   this._last_nonce = base;
+   } else
+     {
+     this._last_nonce = this._last_nonce + 1;
+     } // if
+
+this.nonces_issued = (this.nonces_issued ?? 0) + 1;
+
+return(this._last_nonce);
+} // apicall_next_nonce()
+
+
+//
+// apicall_append_meta()
+// Appends (or extends) the optional META block:
+//   <addr>#<FAMILY>#<body>#<retaddr>#META#TO;<bot_id>;NONCE;<n>
+// The block sits BEHIND the return address, so the fixed field layout of every
+// family stays untouched (see common/cmd_parser_class.js).
+// Only addressed, state changing families get it (MOVE / SYS / X...) - broadcasts
+// (INFO / NBH / scan) are never touched, because one message cannot carry a
+// separate nonce per receiving bot.
+// target_bot_id is optional: raw_cmd does not know the bot id, so it only gets the
+// NONCE part. Returns the unchanged command when nothing has to be added.
+//
+apicall_append_meta(cmdstring, target_bot_id = "")
+{
+let cmd = String(cmdstring ?? "").trim();
+
+if (cmd == "") return(cmd);
+
+let enable_to    = String(this.config?.enable_to    ?? "false").trim().toLowerCase() == "true";
+let enable_nonce = String(this.config?.enable_nonce ?? "false").trim().toLowerCase() == "true";
+
+let meta_pairs = [];
+
+if (enable_to === true && String(target_bot_id ?? "").trim() != "")
+   {
+   meta_pairs.push("TO;" + String(target_bot_id).trim());
+   } // if
+
+if (enable_nonce === true)
+   {
+   meta_pairs.push("NONCE;" + String(this.apicall_next_nonce()));
+   } // if
+
+if (meta_pairs.length == 0) return(cmd);
+
+let parts  = cmd.split('#');
+let family = String(parts[1] ?? "").trim().toUpperCase();
+
+let addressed = (family == "MOVE" || family == "SYS" || family.startsWith("X"));
+
+if (addressed === false) return(cmd);
+
+let meta_content = meta_pairs.join(';');
+
+// an existing META block is only extended, never duplicated
+for (let i=3; i<parts.length; i++)
+    {
+    if (String(parts[i]).trim().toUpperCase() == "META")
+       {
+       return(cmd + ";" + meta_content);
+       } // if
+    } // for i
+
+// no return address given -> keep that field place empty (see parser)
+if (parts.length <= 3)
+   {
+   return(cmd + "##META#" + meta_content);
+   } // if
+
+return(cmd + "#META#" + meta_content);
+} // apicall_append_meta()
 
 
 //

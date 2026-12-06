@@ -918,6 +918,16 @@ function buildRequestFromCli() {
     };
   } // if
 
+  // General purpose test hook: calls the hard wired function apicall_debugcall()
+  // in botcontroller_class.js. Arguments are passed through unchanged.
+  if (cmd == "debugcall") {
+    let args = process.argv.slice(3);
+    return {
+      cmd: "debugcall",
+      args: args
+    };
+  } // if
+
   if (cmd == "assign_bot_to_mb") {
     return {
       cmd: "assign_bot_to_mb",
@@ -1802,6 +1812,15 @@ function main() {
             result: "api_get_inactive_bots",
             count: responseObject.count ?? 0,
             bots: responseObject.bots ?? []
+          };
+        } else if (answer === "api_debugcall") {
+          result = {
+            ok: responseObject.ok === true,
+            result: "api_debugcall",
+            sent: responseObject.sent ?? 0,
+            connector: responseObject.connector ?? "",
+            cmd: responseObject.cmd ?? "",
+            nonce: responseObject.nonce ?? ""
           };
         } else if (answer === "api_raw_cmd") {
           result = {
