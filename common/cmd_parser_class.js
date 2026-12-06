@@ -29,6 +29,7 @@ this.CMD_RCHECK = 14;
 this.CMD_ALIFE  = 15;
 this.CMD_RALIFE = 16;
 this.CMD_SYS    = 17;
+this.CMD_META   = 18;   // command independent META block (optional suffix), see parse()
 
 } // constructor()
 
@@ -75,6 +76,9 @@ let nbh_slot_selector    =  "";
 let nbh_payload          =  "";
 let nbh_neighbors        =  {};
 let subcmd      		 = [];
+let meta                 = [];
+let meta_raw             = "";
+let cmd_meta             = 0;
 let signature_type       = "";
 let public_signature     = "";
 let sign_message         = "";
@@ -125,7 +129,56 @@ if (
 
   
 
-const trimmedcmd = cmdstring.split('#');
+let trimmedcmd = cmdstring.split('#');
+
+
+//
+// META block (command independent, optional suffix) - PHASE 1: parsed only, not interpreted!
+//
+//   <addr>#<FAMILY>#<body>#<retaddr>#META#TO;B40;FROM;MB;NONCE;42
+//
+// The marker is a separate '#' field. It cannot collide with a routing address
+// (valid address characters are only F/R/B/L/T/D/S).
+// Everything IN FRONT of the marker is left untouched, so the per-family blocks
+// below parse exactly the string they parsed before this extension.
+// The marker itself is cut off: families read fixed field indexes, and NBH even
+// uses trimmedcmd[4] as destreturn - without the cut a missing retaddr would
+// turn into the string "META".
+//
+let meta_index = -1;
+
+for (let mi=3; mi<trimmedcmd.length; mi++)
+    {
+    if (String(trimmedcmd[mi] ?? "").trim().toUpperCase() == "META")
+       {
+       meta_index = mi;
+       break;
+       }
+    } // for mi
+
+if (meta_index >= 0)
+   {
+   cmd_meta = this.CMD_META;
+
+   // join the remaining fields with ';' - one single field and several
+   // '#'-separated fields are read the same way
+   meta_raw = trimmedcmd.slice(meta_index + 1).join(';');
+
+   let metatokens = meta_raw.split(';');
+
+   for (let mi=0; mi<metatokens.length; mi++)
+       {
+       let msub = String(metatokens[mi] ?? "").trim().toUpperCase();
+
+       if ( msub == "" )      continue;
+
+       if ( msub == "TO"    ) { meta.push( { sub: "TO",    val: String(metatokens[mi+1] ?? "").trim() } ); }
+       if ( msub == "FROM"  ) { meta.push( { sub: "FROM",  val: String(metatokens[mi+1] ?? "").trim() } ); }
+       if ( msub == "NONCE" ) { meta.push( { sub: "NONCE", val: String(metatokens[mi+1] ?? "").trim() } ); }
+       } // for mi
+
+   trimmedcmd = trimmedcmd.slice(0, meta_index);
+   } // if meta_index
 
 
  
@@ -409,6 +462,26 @@ if (trimmedcmd[1] == "MOVE")
           let subcmd_tmp =  { sub: "NONCE", val: nonce } ;
           subcmd.push( subcmd_tmp );
           } // ALIFE          
+              
+       //      
+       // TO / FROM (addressing - optional, parsed only; the bot decides)
+       //
+       if ( sub == "TO" ) 
+          {                  
+          let to_id = trimmed2[i+1];
+
+          let subcmd_tmp =  { sub: "TO", val: to_id } ;
+          subcmd.push( subcmd_tmp );
+          } // TO
+
+       if ( sub == "FROM" ) 
+          {                  
+          let from_id = trimmed2[i+1];
+
+          let subcmd_tmp =  { sub: "FROM", val: from_id } ;
+          subcmd.push( subcmd_tmp );
+          } // FROM
+          
           
               
        } // for i...
@@ -541,6 +614,17 @@ if (trimmedcmd[1] == "SYS")
 
 
  
+
+   // meta subcommands (TO / FROM / NONCE) - same token format as in MOVE
+   for (let mi=0; mi<subcmdarray.length; mi++)
+       {
+       let msub = String(subcmdarray[mi]).trim();
+
+       if ( msub == "TO" )     { subcmd.push( { sub: "TO",    val: String(subcmdarray[mi+1] ?? "").trim() } ); }
+       if ( msub == "FROM" )   { subcmd.push( { sub: "FROM",  val: String(subcmdarray[mi+1] ?? "").trim() } ); }
+       if ( msub == "NONCE" )  { subcmd.push( { sub: "NONCE", val: String(subcmdarray[mi+1] ?? "").trim() } ); }
+       } // for mi
+
    } // SYS
    
    
@@ -603,6 +687,10 @@ ret['vy']            = vy;
 ret['vz']            = vz;
 
 ret['subcmd']        = subcmd;
+
+ret['meta']          = meta;
+ret['meta_raw']      = meta_raw;
+ret['cmd_meta']      = cmd_meta;
 
 ret['signature_type']     = signature_type;
 ret['public_signature']   = public_signature;
