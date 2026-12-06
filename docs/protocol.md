@@ -27,9 +27,10 @@ Illustration: Each CellBot has six available slots—one for each spatial direct
 7. [MOVE](#7-command-move)  
 8. [RALIFE](#8-command-ralife)  
 9. [SYS](#9-command-sys)  
-10. [X-Custom Command](#10-command-x-custom-command)  
-11. [Signature Mode & Message Authentication](#signature-mode--message-authentication)  
-12. [Logging](#logging)
+10. [META (Replay Protection)](#10-meta-replay-protection)  
+11. [X-Custom Command](#11-command-x-custom-command)  
+12. [Signature Mode & Message Authentication](#signature-mode--message-authentication)  
+13. [Logging](#logging)
 
 
 ## 1. Command: INFO
@@ -411,7 +412,119 @@ FF#SYS#UPDATEKEY03PEM|MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEArb/fDWScRvlgNj
 
 ---
 
-## 10. Command: X-Custom Command
+## 10. META (Replay Protection)
+
+**Purpose:**
+`META` is an **optional, command independent suffix**. It carries the security fields
+`TO`, `FROM` and `NONCE` and works with **every** command family (`MOVE`, `SYS`, `X...`)
+without changing the field layout of that family.
+
+---
+
+### 📡 Message Format
+
+```
+[<address>#<FAMILY>#<body>#<Return-Address>#META#<pair>[;<pair>...]]
+```
+
+| Part | Meaning |
+|---|---|
+| `META` | marker — always a **separate `#` field** |
+| `<pair>` | `KEY;VALUE`; several pairs are separated by `;` |
+
+Example:
+
+```
+FF#MOVE#D_F_D;ALIFE;123#DBB#META#TO;B40;NONCE;1796590865517000
+```
+
+### ⚠️ The marker must be its own field
+
+The block always sits **behind the return address**. A command that carries no return
+address keeps that field **empty** — this is what produces the double `##`:
+
+```
+FF#XLED#on##META#NONCE;1796590865517000
+ |  |    | ||
+ |  |    | |└── "NONCE;..."      meta content
+ |  |    | └─── "META"           marker
+ |  |    └───── ""               empty return address field
+ |  └────────── "XLED"           command family
+ └───────────── "FF"             address
+```
+
+Never drop the empty field: families read **fixed field positions** (e.g. `NBH` uses the
+4th field as its return address), and a missing field would shift them.
+
+
+---
+
+### 🔸 Subcommand: `NONCE` (Replay Protection)
+
+`NONCE;<value>` carries a **fresh value per command**. A bot that supports it remembers the
+last accepted value (`last_seen`) and compares:
+
+| Condition | Behaviour |
+|---|---|
+| `n > last_seen` | execute the command, remember `n` |
+| `n <= last_seen` | **discard the whole command** — no execution, no reply |
+
+- The sender derives the value from its **clock** (microsecond timestamp) and increases it
+  when two commands fall into the same millisecond. It is therefore monotonic across
+  restarts of the controller — **no counter file** is needed on either side.
+- Gaps are allowed: a lost message never blocks the next command.
+- An old, correctly signed command that an attacker replays is **rejected**, because its
+  nonce is no longer greater than `last_seen`.
+- A rejected command is **not answered**: the network stays silent, the log is loud.
+- Two equal values are **never** accepted — only a strictly greater one is.
+- Commands **without** a `NONCE` field run unchanged (fallback). Broadcast commands
+  (`INFO`, `NBH`, scans) cannot carry a nonce, because one message would need a separate
+  value for every receiving bot.
+- `last_seen` is kept in RAM only, so it starts at `0` after a reboot of the bot.
+
+### 🔸 Subcommand: `TO` (Target Addressing)
+
+`TO;<bot_id>` names the bot a command is meant for. A bot that receives a command with a
+`TO` field that is **not** its own id discards the whole command.
+
+- This blocks replaying a command that was addressed to a **different** bot of the same
+  cluster.
+- Only **addressed** commands carry `TO`; broadcasts do not.
+- The receiver checks `TO` **before** `NONCE`: without a target id, a nonce cannot tell
+  *for which* bot it was issued, because all bots share the same number space.
+
+### 🔸 Subcommand: `FROM` (Sender Identity, reserved)
+
+`FROM;<sender_id>` names the sender of a command (e.g. a MasterBot). It is **parsed and
+forwarded only** — no check is performed yet. It is reserved for setups with several
+command sources.
+
+---
+
+### 🔐 Order of checks inside the bot
+
+```
+signature  ->  META (log)  ->  TO  ->  NONCE  ->  execute
+```
+
+Everything after the first `#` is covered by the signature, so all `META` fields are signed
+together with the command body and cannot be altered or forged.
+
+### ⚙️ Configuration
+
+| File | Key | Meaning |
+|---|---|---|
+| `botcontroller/config.cfg` | `enable_nonce` | append `NONCE` to addressed commands |
+| `botcontroller/config.cfg` | `enable_to` | append `TO;<bot_id>` to addressed commands |
+| `cluster_sim/config.cfg` | `enable_nonce` | honour the `NONCE` field |
+| `cluster_sim/config.cfg` | `enable_to` | honour the `TO` field |
+
+Both keys are **off by default**: the fields are parsed and forwarded, but nothing is
+enforced. This keeps old firmware and mixed clusters working.
+
+---
+
+## 11. Command: X-Custom Command
 
 **Purpose:**
 Allows developer-defined special commands. All custom commands start with **"X"**. Unknown X-commands are forwarded by default unless blocked by hardware.
@@ -424,7 +537,7 @@ Allows developer-defined special commands. All custom commands start with **"X"*
 [(address)#X[CUSTOM-COMMAND]#(PARAMETERS)#(Return-Address)]
 ```
 
-## 🔧 10. Command: `X-Custom` (Developer-Defined)
+## 🔧 11. Command: `X-Custom` (Developer-Defined)
 
 **Purpose:**  
 Enables custom, developer-defined commands.  

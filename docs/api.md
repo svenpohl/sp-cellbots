@@ -282,6 +282,7 @@ The API is not only callable, but also largely **self-describing**.
 ### Low-Level / CLI
 
 - `raw_cmd`
+- `debugcall [args...]`
 - `batch <file>`
 - `batchlog <text>`
 - `clearbatchlog`
