@@ -35,6 +35,35 @@ class AccessDomainSimulator {
         } catch (e) {}
     }
 
+    //
+    // adsIsPollMessage()
+    // Poll messages ("pop") are pure protocol noise - with stepdelay = 20 ms they
+    // produced ~23 MB of ADS log per hour. They are not written to the log at all.
+    //
+    static adsIsPollMessage(msg) {
+        return /"cmd"\s*:\s*"pop"/.test(String(msg));
+    }
+
+    //
+    // adsQueueHasData()
+    // A pop answer always carries msgqueue_bc plus servicebay_cells and obstacles.
+    // Only the msgqueue_bc part tells whether the queue really had content - an
+    // empty pop must not produce a log line.
+    //
+    static adsQueueHasData(jsondata) {
+        return /"msgqueue_bc"\s*:\s*\[\s*\]/.test(String(jsondata)) === false;
+    }
+
+    //
+    // adsSetLogEnabled()
+    // Reads "ads_log_enabled" from cluster_sim/config.cfg (default: on).
+    // false / 0 / off disables the whole ADS log file.
+    //
+    static adsSetLogEnabled(value) {
+        const v = String(value ?? "true").trim().toLowerCase();
+        AccessDomainSimulator.adsLogEnabled = (v !== "false" && v !== "0" && v !== "off");
+    }
+
     constructor(masterbot) {
         this.masterbot = masterbot;
         this.connectors = {};
@@ -171,7 +200,10 @@ class AccessDomainSimulator {
             return;
         }
 
-        // Start fresh ADS log
+        // ADS log on/off from cluster_sim/config.cfg (ads_log_enabled, default: on)
+        AccessDomainSimulator.adsSetLogEnabled(this.masterbot && this.masterbot.config ? this.masterbot.config.ads_log_enabled : "true");
+
+        // Start fresh ADS log (cleared even when logging is disabled)
         AccessDomainSimulator.adsLogClear();
         AccessDomainSimulator.adsLog("=== ADS Connector Log Started ===");
 
@@ -188,9 +220,12 @@ class AccessDomainSimulator {
 
                 socket.on('data', (data) => {
                     const rawData = data.toString();
-                    AccessDomainSimulator.adsLog("RAW on port " + port + ": " + rawData.trim());
                     const messages = rawData.split("\n").filter(Boolean);
                     for (let msg of messages) {
+                        // Poll traffic stays out of the log - see adsIsPollMessage()
+                        if (!AccessDomainSimulator.adsIsPollMessage(msg)) {
+                            AccessDomainSimulator.adsLog("RAW on port " + port + ": " + String(msg).trim());
+                        }
                         try {
                             const decoded = JSON.parse(msg.trim());
                             this._ads_handleMessage(port, decoded, socket);
@@ -323,7 +358,7 @@ class AccessDomainSimulator {
                 // Pop-Logging aus dem Hauptlog ausgeblendet (flutet sonst alle 100ms)
                 // Logger.log("[ADS] pop via " + connectorId + " (port=" + port + " ch=" + channel + ")");
             }
-            AccessDomainSimulator.adsLog("pop connector=" + connectorId + " port=" + port + " ch=" + channel);
+            const pop_line = "pop connector=" + connectorId + " port=" + port + " ch=" + channel;
 
             // Query hMB-specific queue
             let jsondata = "";
@@ -356,11 +391,18 @@ class AccessDomainSimulator {
             if (targetBot) {
                 // hMB-specific queue
                 jsondata = targetBot.pop_botcontroller_queue();
-                AccessDomainSimulator.adsLog("  -> pop from hMB '" + targetMbId + "' @" + targetMbPos + " queue (" + jsondata.length + " chars)");
+                // Only an empty-cart pop is silent - real content is logged
+                if (AccessDomainSimulator.adsQueueHasData(jsondata)) {
+                    AccessDomainSimulator.adsLog(pop_line);
+                    AccessDomainSimulator.adsLog("  -> pop from hMB '" + targetMbId + "' @" + targetMbPos + " queue (" + jsondata.length + " chars)");
+                }
             } else {
                 // Fallback: legacy masterbot queue
                 jsondata = this.masterbot.pop_botcontroller_queue();
-                AccessDomainSimulator.adsLog("  -> pop from legacy masterbot queue (" + jsondata.length + " chars)");
+                if (AccessDomainSimulator.adsQueueHasData(jsondata)) {
+                    AccessDomainSimulator.adsLog(pop_line);
+                    AccessDomainSimulator.adsLog("  -> pop from legacy masterbot queue (" + jsondata.length + " chars)");
+                }
             }
 
             let answer = '{ "cmd": "submitqueue", "jsondata": ' + jsondata + ' }\n';
