@@ -76,11 +76,19 @@ structures.
 
 ## 🧩 Version
 
-Current version: **2.1.1**  
+Current version: **2.1.2**  
 Developed and tested on **Node.js v26.0.0**.  
 Due to rapid ecosystem changes, newer or older versions may cause incompatibilities.
 
 Latest changes:
+
+- **2.1.2** (06.12.2026)
+**META Block – Replay Protection Foundation**
+  - New optional `META` block that can be appended to any addressed command: `<address>#<FAMILY>#<body>#<retaddr>#META#TO;B40;FROM;MB;NONCE;1796590865517000`
+  - It carries three fields: **`NONCE`** (fresh value per command, rejects replayed commands), **`TO`** (target bot id, rejects commands addressed to a *different* bot) and **`FROM`** (sender id, reserved)
+  - Fully **backward compatible** – the block sits behind the return address, so existing bots simply ignore it
+  - Sender and receiver are implemented, but both are **disabled by default** (`enable_to`, `enable_nonce`): the fields are parsed and forwarded, nothing is enforced yet
+  - Protocol details: [`docs/protocol.md`](docs/protocol.md) – section **10. META (Replay Protection)**
 
 - **2.1.1** (17.11.2026)
 **API Docs Completion & General CellBots Strategy 2026**
