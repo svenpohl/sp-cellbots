@@ -89,6 +89,13 @@ constructor()
   this.enable_signing       = false;
   this.signature_type       = "";
   this.public_key_or_secret = "";
+
+  // NONCE (v1): last accepted nonce of this bot - RAM only, reset to 0 on every
+  // start (accepted, documented window: after a reboot old commands are "fresh"
+  // again, see deepseek/nonce_replay_protection_notes.md section 13).
+  // BigInt, because a nonce is a 64 bit value (microsecond timestamp) and
+  // Number() would silently lose precision.
+  this.last_seen_nonce      = 0n;
   
   this.signature_class_obj = new signature_class( );
   
@@ -589,6 +596,207 @@ if (signature_check != true)
               );
    return;
    }  
+// <-
+//
+// -> META block - PHASE 1: pass-through only, parsed but NEVER interpreted here.
+// The marker is parsed centrally in common/cmd_parser_class.js; all fields in
+// front of it reach the family blocks unchanged, so every command keeps its
+// old behaviour. This log line exists so that a silently swallowed META block
+// can not happen (no effect, but loud).
+//
+if (cmdarray.cmd_meta == this.cmd_parser_class_obj.CMD_META)
+   {
+   let meta_txt = "";
+
+   let meta_list = Array.isArray(cmdarray.meta) ? cmdarray.meta : [];
+
+   for (let metai=0; metai<meta_list.length; metai++)
+       {
+       meta_txt += (metai > 0 ? " " : "") +
+                   String(meta_list[metai].sub ?? "") + "=[" +
+                   String(meta_list[metai].val ?? "") + "]";
+       } // for metai
+
+   Logger.log("[META] bot=" + this.id +
+              " cmd=" + String(cmdarray.cmdname ?? "") +
+              " fields=[" + meta_txt + "]" +
+              " raw=[" + String(cmdarray.meta_raw ?? "") + "]");
+   } // if CMD_META
+// <-
+//
+// -> TO check (v2): a command addressed to another bot is discarded silently.
+// No RALIFE is sent - an attacker must not learn that a wrong TO was the reason.
+//
+// Source of the TO field:
+//   1. META block (preferred): <addr>#<FAMILY>#<body>#<retaddr>#META#TO;<bot_id>;...
+//   2. legacy body (fallback): <addr>#MOVE#TO;<bot_id>;...
+//
+// A command WITHOUT any TO field is never touched and never logged here.
+//
+// only active when cluster_sim/config.cfg carries enable_to = true
+// (same pattern as get_mobility_mode(): read the flag from the caller's config)
+let to_check_enabled = String((caller && caller.config ? caller.config.enable_to : this.enable_to) ?? "false").trim().toLowerCase() == "true";
+
+if (to_check_enabled === true)
+   {
+   let to_val    = "";
+   let to_source = "";
+
+   // 1. META block
+   if (Array.isArray(cmdarray.meta))
+      {
+      for (let toi=0; toi<cmdarray.meta.length; toi++)
+          {
+          if (String(cmdarray.meta[toi].sub ?? "") != "TO") continue;
+
+          to_val    = String(cmdarray.meta[toi].val ?? "").trim();
+          to_source = "META";
+          break;
+          } // for toi
+      } // if Array.isArray(cmdarray.meta)
+
+   // 2. legacy body subcommand
+   if (to_val == "" && Array.isArray(cmdarray.subcmd))
+      {
+      for (let toi=0; toi<cmdarray.subcmd.length; toi++)
+          {
+          if (String(cmdarray.subcmd[toi].sub ?? "") != "TO") continue;
+
+          to_val    = String(cmdarray.subcmd[toi].val ?? "").trim();
+          to_source = "BODY";
+          break;
+          } // for toi
+      } // if Array.isArray(cmdarray.subcmd)
+
+   if (to_val != "" && to_val != String(this.id))
+      {
+      Logger.log(
+                 "[TO-CHECK] rejected botid=[" + this.id +
+                 "] to=[" + to_val +
+                 "] cmdname=[" + String(cmdarray.cmdname ?? "") +
+                 "] destination=[" + String(cmdarray.destination ?? "") + "]" +
+                 " source=[" + to_source + "]" +
+                 " reason=[TO_MISMATCH]"
+                 );
+      return;
+      } // if
+   } // if to_check_enabled
+// <-
+//
+// -> NONCE check (v1, phase B): replay protection for addressed commands.
+//
+// A nonce is a value the BotController assigns per command. Its generator is a
+// microsecond timestamp (Date.now() * 1000) made strictly increasing with "+1",
+// so a BotController restart can never produce a value lower than what this bot
+// has already accepted - neither side needs a state file.
+//
+// The bot does NOT interpret the value. It only compares:
+//
+//   n >  last_seen  -> accept, remember n, run the command
+//   n == last_seen  -> reject  ("never <=, only really greater" - Svens rule 06.12.2026)
+//   n <  last_seen  -> reject
+//
+// Consequences by design:
+//  - A mesh duplicate (the same command arriving twice) is rejected, so the bot can
+//    never move twice - even when the first RALIFE was lost on the way back.
+//  - A rejected command sends NO RALIFE (same rule as the TO check): an attacker
+//    must not learn WHY the command was rejected. Network stays silent, log is loud.
+//  - last_seen is set on ACCEPT, i.e. BEFORE the command runs, so duplicates that
+//    arrive while a move is still in progress are blocked as well.
+//  - Commands WITHOUT a nonce pass through unchanged (fallback). Broadcasts
+//    (INFO / NBH / scan) carry no nonce by design - one message cannot carry a
+//    separate nonce for every receiving bot. This is safe: an attacker cannot forge
+//    a nonce-less command (the signature covers it) and a captured command always
+//    carries its OLD nonce, which is rejected below.
+//  - The sender does NOT retry with the same nonce: after a missing RALIFE the
+//    BotController is expected to verify the bot position and then continue with a
+//    higher nonce. A recovery path is not part of v1.
+//
+// only active when cluster_sim/config.cfg carries enable_nonce = true
+// (same pattern as the TO check: read the flag from the caller's config)
+let nonce_check_enabled = String((caller && caller.config ? caller.config.enable_nonce : this.enable_nonce) ?? "false").trim().toLowerCase() == "true";
+
+if (nonce_check_enabled === true && Array.isArray(cmdarray.meta))
+   {
+   let nonce_val    = "";
+   let nonce_source = "";
+
+   // 1. META block (current format): <addr>#<FAMILY>#<body>#<retaddr>#META#NONCE;<n>
+   for (let nci=0; nci<cmdarray.meta.length; nci++)
+       {
+       if (String(cmdarray.meta[nci].sub ?? "") != "NONCE") continue;
+
+       nonce_val    = String(cmdarray.meta[nci].val ?? "").trim();
+       nonce_source = "META";
+       break;
+       } // for nci
+
+   // 2. legacy body subcommand (old format): <addr>#MOVE#...;NONCE;<n>#<retaddr>
+   if (nonce_val == "" && Array.isArray(cmdarray.subcmd))
+      {
+      for (let nci=0; nci<cmdarray.subcmd.length; nci++)
+          {
+          if (String(cmdarray.subcmd[nci].sub ?? "") != "NONCE") continue;
+
+          nonce_val    = String(cmdarray.subcmd[nci].val ?? "").trim();
+          nonce_source = "BODY";
+          break;
+          } // for nci
+      } // if Array.isArray(cmdarray.subcmd)
+
+   // no nonce at all -> fallback, the command is let through unchanged
+   if (nonce_val != "")
+      {
+      // 64 bit decimal string -> BigInt, Number() would lose precision
+      let nonce_num = null;
+
+      try
+         {
+         if (/^[0-9]+$/.test(nonce_val) === true)
+            {
+            nonce_num = BigInt(nonce_val);
+            } // if
+         } catch (e) { nonce_num = null; }
+
+      if (nonce_num === null)
+         {
+         Logger.log("[NONCE-CHECK] rejected botid=[" + this.id +
+                    "] n=[" + nonce_val + "]" +
+                    " last_seen=[" + String(this.last_seen_nonce ?? 0n) + "]" +
+                    " cmdname=[" + String(cmdarray.cmdname ?? "") + "]" +
+                    " source=[" + nonce_source + "]" +
+                    " reason=[NONCE_INVALID]"
+                    );
+         return;
+         } // if
+
+      if (nonce_num <= this.last_seen_nonce)
+         {
+         Logger.log("[NONCE-CHECK] rejected botid=[" + this.id +
+                    "] n=[" + nonce_val + "]" +
+                    " last_seen=[" + String(this.last_seen_nonce ?? 0n) + "]" +
+                    " cmdname=[" + String(cmdarray.cmdname ?? "") + "]" +
+                    " source=[" + nonce_source + "]" +
+                    " reason=[NONCE_NOT_NEWER]"
+                    );
+         return;
+         } // if
+
+      // accept: remember BEFORE the command runs, so a duplicate arriving while
+      // the move is still in progress is already blocked
+      let nonce_was_first = (this.last_seen_nonce == 0n);
+
+      this.last_seen_nonce = nonce_num;
+
+      if (nonce_was_first === true)
+         {
+         Logger.log("[NONCE-CHECK] first nonce accepted botid=[" + this.id +
+                    "] n=[" + nonce_val + "]" +
+                    " source=[" + nonce_source + "]"
+                    );
+         } // if
+      } // if nonce_val
+   } // if nonce_check_enabled
 // <-
  
  
