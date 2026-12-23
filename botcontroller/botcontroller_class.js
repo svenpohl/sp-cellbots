@@ -10665,6 +10665,14 @@ if (this.scanwaitingcounter > this.max_scanwaitingcounter)
    // console.log("[SCAN-MARKER] adc_scan_step: TIMEOUT reached – finishing scan. Found " + this.bots.length + " bots");
    this.adc_scan_status = 0;
    this.scanwaitingcounter = 0;
+
+   // The scan binds each bot to the MB that found it first. Morph sequences calculate
+   // their addresses from the NEAREST MB (see create_opcode_sequence), so align both here.
+   if (this.adc_auto_assign_proximity === true && this.accessDomainController)
+      {
+      this.accessDomainController.adc_assign_proximity();
+      }
+
    this.bots_jsonexport("logs/botexport.json");
    // Trigger gui_refresh so immobile bots get correct color
    this.apicall_gui_refresh();
