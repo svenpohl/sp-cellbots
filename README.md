@@ -11,6 +11,7 @@ structures.
 
 - **Mobility Modes:** `vehicle_kinematics`, `full_edge` and `hybrid_kinematics` — each with dedicated path planning and movement primitives  
 - **Rich API:** Numerous manipulation and diagnostic tools, optimized for LLM-driven control via Codex, Deepseek or Gemini CLI  
+- **MCP Server:** 15 tools for LLM clients to view, move, design and build in plain language – see [MCP](docs/mcp.md)  
 - **Structure Morphing:** Support for `full_edge`, sequential and **parallel** VK morphing algorithms  
 - **Cryptographic Signatures:** ED25519-based message signing to protect against unauthorized access (pre-configured; generate your own keys before practical deployment)
 - **AccessDomainController (ADC):** Multi-MB infrastructure with primary and helper MasterBots, each connected via dedicated WebSocket connectors. Enables higher throughput, lower latency, redundancy, and automatic proximity-based bot-to-MB assignment.
@@ -55,6 +56,7 @@ structures.
 - [Usage & Examples](docs/usage.md)  
 - [API](docs/api.md)  
 - [LLM Collaboration](docs/llm_collaboration.md)  
+- [MCP](docs/mcp.md)  
 - [Resilience & Error Recovery](docs/resilience.md)  
 - [Morphing](docs/morphing.md)  
 - [Blender Replay and Animation](docs/blender.md)  
@@ -76,11 +78,23 @@ structures.
 
 ## 🧩 Version
 
-Current version: **2.1.2**  
+Current version: **2.1.3**  
 Developed and tested on **Node.js v26.0.0**.  
 Due to rapid ecosystem changes, newer or older versions may cause incompatibilities.
 
 Latest changes:
+
+- **2.1.3** (24.12.2026)
+**MCP Server – LLM Control of the Cluster**
+  - New **MCP server** (*Model Context Protocol*) inside the BotController: LLM clients such as Claude Code connect via `http://127.0.0.1:3110/mcp` and control the cluster in plain language – in parallel to the unchanged `node api.js`
+  - **15 tools** for looking, moving, building and maintaining, e.g. `view_cluster`, `move_bot`, `run_steps`, `design_structure`, `start_morph`, `scan_cluster`, `locate_bot`
+  - `view_cluster` delivers **pictures of the cluster** (front, top, oblique, …) from an own renderer, without a browser
+  - `design_structure` creates target structures from simple boxes, checks them against the cluster and saves them as `structures/mcp_<name>.json`
+  - Local access only by default; optional remote access with **HTTPS and token** (`mcp_remote`), permission levels `read` / `move` in `mcp.cfg`
+  - New option `api_host` in `config.cfg`: `api_host = 127.0.0.1` limits the classic API (port 3100) to the same computer
+  - **Security fix:** the BotController WebGUI (port 3010) no longer delivers files outside its own folder
+  - New packages: run `npm install` after the update
+  - Documentation with examples: [`docs/mcp.md`](docs/mcp.md)
 
 - **2.1.2** (06.12.2026)
 **META Block – Replay Protection Foundation**
