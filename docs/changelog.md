@@ -6,6 +6,18 @@
 
 ---
 
+- **2.1.3** (24.12.2026)
+**MCP Server – LLM Control of the Cluster**
+  - New **MCP server** (*Model Context Protocol*) inside the BotController: LLM clients such as Claude Code connect via `http://127.0.0.1:3110/mcp` and control the cluster in plain language – in parallel to the unchanged `node api.js`
+  - **15 tools** for looking, moving, building and maintaining, e.g. `view_cluster`, `move_bot`, `run_steps`, `design_structure`, `start_morph`, `scan_cluster`, `locate_bot`
+  - `view_cluster` delivers **pictures of the cluster** (front, top, oblique, …) from an own renderer, without a browser
+  - `design_structure` creates target structures from simple boxes, checks them against the cluster and saves them as `structures/mcp_<name>.json`
+  - Local access only by default; optional remote access with **HTTPS and token** (`mcp_remote`), permission levels `read` / `move` in `mcp.cfg`
+  - New option `api_host` in `config.cfg`: `api_host = 127.0.0.1` limits the classic API (port 3100) to the same computer
+  - **Security fix:** the BotController WebGUI (port 3010) no longer delivers files outside its own folder
+  - New packages: run `npm install` after the update
+  - Documentation with examples: [`mcp.md`](mcp.md)
+
 - **2.1.2** (06.12.2026)
 **META Block – Replay Protection Foundation**
   - New optional `META` block that can be appended to any addressed command: `<address>#<FAMILY>#<body>#<retaddr>#META#TO;B40;FROM;MB;NONCE;1796590865517000`

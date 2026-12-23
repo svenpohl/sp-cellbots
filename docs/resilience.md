@@ -1,4 +1,4 @@
-[⬅️ Prev: LLM Collaboration](llm_collaboration.md)  —  [Back to Overview](../README.md)  —  [Next: Morphing ➡️](morphing.md)
+[⬅️ Prev: MCP](mcp.md)  —  [Back to Overview](../README.md)  —  [Next: Morphing ➡️](morphing.md)
 
 # 🛡️ Resilience – Fault Tolerance in the Cluster
 
@@ -117,4 +117,4 @@ are more pronounced, and the effect of delays is stronger.
 ---
 
 [⬅️ Back to Overview](../README.md)  
-**Previous chapter:** [LLM Collaboration](llm_collaboration.md) | **Next chapter:** [Morphing](morphing.md)
+**Previous chapter:** [MCP](mcp.md) | **Next chapter:** [Morphing](morphing.md)
