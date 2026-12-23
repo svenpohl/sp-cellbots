@@ -65,7 +65,10 @@ controller.api_server = net.createServer((socket) =>
                                                           });
                                         });
 
-controller.api_server.listen(controller.API_PORT, () =>
+// Without api_host (config.cfg) the API is reachable on all network addresses
+const api_host = String(controller.config?.api_host ?? "").trim() || undefined;
+
+controller.api_server.listen(controller.API_PORT, api_host, () =>
                                                   {
                                                   console.log(`[BotController API] listening on port ${controller.API_PORT}`);
                                                   });
