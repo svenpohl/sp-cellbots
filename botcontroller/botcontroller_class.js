@@ -37,6 +37,7 @@ const NightWatch      = require('./libs/nightwatch');
 const VoxelEditController = require('./libs/voxeledit_controller');
 const AccessDomainController = require('./libs/accessdomaincontroller');
 const ResilienceController = require('./libs/resilience_controller');
+const McpController = require('./libs/mcp/mcp_controller');
 const signature_class = require('../common/signature/signature_class'); 
 const { console_format_log } = require('../common/system_utils');
 const { parse_config_file } = require('../common/config_parser');
@@ -548,6 +549,10 @@ constructor()
 
    this.connect_to_external_masterbot();
    this.start_api_service();
+
+   // MCP server for LLM clients (config: mcp = true)
+   this.mcpController = new McpController(this);
+   this.mcpController.start();
 
    // Start thread
    this.thread_botcontroller();

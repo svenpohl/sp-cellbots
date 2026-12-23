@@ -20,7 +20,16 @@ function startWebGUI(botcontrollerInstance) {
         let filePath = req.url;
         if (filePath === "/") filePath = "/index.html";
 
-        const absPath = path.join(__dirname, "webguicontroller", filePath);
+        const rootPath = path.join(__dirname, "webguicontroller");
+        const absPath = path.join(rootPath, filePath);
+
+        // Only files inside webguicontroller, no way out with "/../"
+        if (!absPath.startsWith(rootPath + path.sep)) {
+            console.log("403 Forbidden:", req.url);
+            res.writeHead(403);
+            res.end("403 Forbidden");
+            return;
+        }
 
         try {
             const data = await fs.readFile(absPath);
