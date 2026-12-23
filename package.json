@@ -1,8 +1,8 @@
 {
   "name": "spcellbots",
-  "version": "1.4",
+  "version": "2.1.3",
   "private": true,
-  "description": "SPCellBots – modular robotic simulator and BotController (Version 1.4)",
+  "description": "SPCellBots – modular robotic simulator and BotController (Version 2.1.3)",
   "workspaces": [
     "botcontroller",
     "cluster_sim"
@@ -13,7 +13,7 @@
     "start:sim": "npm run start -w cluster_sim",
     "start:controller": "npm run start -w botcontroller",
     "start": "concurrently \"npm run start:sim\" \"npm run start:controller\"",
-    "postinstall": "echo \"[SPCellBots] Installation completed (v1.4).\""
+    "postinstall": "echo \"[SPCellBots] Installation completed (v2.1.3).\""
   },
   "devDependencies": {
     "concurrently": "^9.2.1"
